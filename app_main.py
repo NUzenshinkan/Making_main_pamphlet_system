@@ -37,8 +37,35 @@ with col_h2:
     margin_pct = st.slider("左右・下の余白（％）", min_value=0, max_value=12, value=5, step=1)
 
 # ==========================================
-# 3. 団体ごとの提出枠
+# 3. 団体ごとの提出枠（ファイル順指定つき）
 # ==========================================
+def get_ordered_files(files, key_prefix):
+    """複数ファイルがある場合に順番入力欄を表示し、指定順に並べ替えて返す"""
+    if not files:
+        return []
+    if len(files) == 1:
+        return files
+
+    st.caption("▼ 結合する順番を指定（数字が小さいものが先になります）")
+    file_orders = []
+    for i, f in enumerate(files):
+        col_num, col_name = st.columns([1, 4])
+        with col_num:
+            order = st.number_input(
+                "順番",
+                min_value=1,
+                value=i + 1,
+                key=f"{key_prefix}_ord_{i}_{f.name}",
+                label_visibility="collapsed"
+            )
+        with col_name:
+            st.markdown(f"<div style='padding-top: 6px;'>📄 {f.name}</div>", unsafe_allow_html=True)
+        file_orders.append((order, i, f))
+
+    # 指定された数字順（同じ数字ならアップロード順）で並べ替え
+    file_orders.sort(key=lambda x: (x[0], x[1]))
+    return [item[2] for item in file_orders]
+
 st.header("2. 各団体のチラシをアップロード")
 st.write("上から順番に結合されます。空の枠は自動でスキップされます。")
 
@@ -63,7 +90,8 @@ for group_name in DEFAULT_GROUPS:
         accept_multiple_files=True,
         key=f"uploader_{group_name}"
     )
-    uploaded_data.append((display_name, files))
+    ordered_files = get_ordered_files(files, f"def_{group_name}")
+    uploaded_data.append((display_name, ordered_files))
 
 # 追加枠
 for idx, extra_name in enumerate(st.session_state.extra_groups):
@@ -85,7 +113,8 @@ for idx, extra_name in enumerate(st.session_state.extra_groups):
         accept_multiple_files=True,
         key=f"uploader_extra_{idx}"
     )
-    uploaded_data.append((custom_name, files))
+    ordered_files = get_ordered_files(files, f"ext_{idx}")
+    uploaded_data.append((custom_name, ordered_files))
 
 if st.button("＋ 団体枠を追加"):
     st.session_state.extra_groups.append(f"追加団体{len(st.session_state.extra_groups) + 1}")
