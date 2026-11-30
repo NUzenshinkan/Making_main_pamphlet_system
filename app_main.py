@@ -163,6 +163,10 @@ def paste_to_page(content_img, bg_img, margin_ratio, header_text=None, font_size
 # ==========================================
 # 5. PDF生成とダウンロード
 # ==========================================
+def to_fullwidth_num(n):
+    """半角数字を全角数字に変換する（2桁以上にも対応）"""
+    return str(n).translate(str.maketrans("0123456789", "０１２３４５６７８９"))
+
 st.divider()
 st.header("3. PDFの生成")
 output_filename = st.text_input("保存するファイル名", value="おめぱん_団体紹介パート.pdf")
@@ -182,6 +186,7 @@ if st.button("🚀 団体紹介PDFを作成する"):
                 all_pages = []
                 page_summary = []
                 current_p = 1
+                group_num = 1  # 通し番号用カウンター
 
                 # 1. 表紙の処理（背景には貼らず、そのままA4サイズに整えて先頭へ）
                 if cover_file:
@@ -197,6 +202,9 @@ if st.button("🚀 団体紹介PDFを作成する"):
                 for group_name, files in uploaded_data:
                     if not files:
                         continue
+
+                    # 「１．団体名」の形式を作成
+                    numbered_name = f"{to_fullwidth_num(group_num)}．{group_name}"
                     start_p = current_p
                     count = 0
 
@@ -204,9 +212,9 @@ if st.button("🚀 団体紹介PDFを作成する"):
                         for img in file_to_images(f):
                             # 見出しを入れるかどうか判定
                             if header_mode == "全ページに入れる":
-                                h_text = group_name
+                                h_text = numbered_name
                             elif header_mode == "各団体の1ページ目だけ入れる" and count == 0:
-                                h_text = group_name
+                                h_text = numbered_name
                             else:
                                 h_text = None
 
@@ -216,8 +224,9 @@ if st.button("🚀 団体紹介PDFを作成する"):
 
                     if count > 0:
                         end_p = start_p + count - 1
-                        page_summary.append((group_name, start_p, end_p, count))
+                        page_summary.append((numbered_name, start_p, end_p, count))
                         current_p += count
+                        group_num += 1
 
                 if all_pages:
                     out_path = "omepan_groups.pdf"
@@ -229,7 +238,7 @@ if st.button("🚀 団体紹介PDFを作成する"):
                     )
                     st.success(f"✅ 全 {len(all_pages)} ページのPDFが完成しました！")
 
-                    # 手動での目次作成に使えるページ数内訳
+                    # 手動での目次作成に使えるページ数内訳（通し番号付き）
                     with st.expander("📋 ページ数内訳（手動での目次作成用）", expanded=True):
                         for g_name, s_p, e_p, cnt in page_summary:
                             if s_p == e_p:
