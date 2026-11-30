@@ -7,8 +7,8 @@ import os
 # ==========================================
 # 1. ページ設定とUI
 # ==========================================
-st.set_page_config(page_title="おめぱん 団体チラシ貼り付けシステム", layout="centered")
-st.title("📄 おめぱん 団体チラシ貼り付けシステム")
+st.set_page_config(page_title="おめぱん_団体紹介自動作成システム", layout="centered")
+st.title("📄 おめぱん_団体紹介自動作成システム")
 st.write("表紙と各団体のチラシをまとめ、各ページの左上に通し番号付きの団体名見出しを自動で入れます。")
 
 A4_SIZE = (1654, 2339)  # A4 200dpi
@@ -53,7 +53,7 @@ def manage_ordered_files(files, key_prefix):
     ordered_ids = st.session_state[state_key]
     total = len(ordered_ids)
 
-    st.caption("▼ プレビューと順番（複数ファイルは ⬆️ / ⬇️ で入れ替え可能）")
+    st.caption("▼ プレビューと順番（複数ファイルは ↑ / ↓ で入れ替え可能）")
 
     for i, fid in enumerate(ordered_ids):
         f = file_map[fid]
@@ -73,12 +73,12 @@ def manage_ordered_files(files, key_prefix):
 
         if total > 1:
             with col_up:
-                if st.button("⬆️", key=f"up_{key_prefix}_{fid}", disabled=(i == 0)):
+                if st.button("↑", key=f"up_{key_prefix}_{fid}", disabled=(i == 0)):
                     ordered_ids[i], ordered_ids[i - 1] = ordered_ids[i - 1], ordered_ids[i]
                     st.session_state[state_key] = ordered_ids
                     st.rerun()
             with col_down:
-                if st.button("⬇️", key=f"down_{key_prefix}_{fid}", disabled=(i == total - 1)):
+                if st.button("↓", key=f"down_{key_prefix}_{fid}", disabled=(i == total - 1)):
                     ordered_ids[i], ordered_ids[i + 1] = ordered_ids[i + 1], ordered_ids[i]
                     st.session_state[state_key] = ordered_ids
                     st.rerun()
