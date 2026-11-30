@@ -1,30 +1,111 @@
 import streamlit as st
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from pdf2image import convert_from_path
+from pdf2image import convert_from_path, convert_from_bytes
+import io
 import os
 
 # ==========================================
 # 1. ページ設定とUI
 # ==========================================
-st.set_page_config(page_title="おめぱん_団体紹介ページ自動作成システム", layout="centered")
+st.set_page_config(page_title="おめぱん 団体チラシ貼り付けシステム", layout="centered")
 st.title("📄 おめぱん 団体チラシ貼り付けシステム")
-st.write("表紙と各団体のチラシをまとめ、各ページの左上に団体名の見出しを自動で入れます。")
+st.write("表紙と各団体のチラシをまとめ、各ページの左上に通し番号付きの団体名見出しを自動で入れます。")
 
 A4_SIZE = (1654, 2339)  # A4 200dpi
 FONT_PATH_TITLE = "NotoSansJP-Medium.ttf"
 
 # ==========================================
-# 2. 表紙・背景・見出しの設定
+# 2. プレビュー生成（キャッシュで高速化）
+# ==========================================
+@st.cache_data(show_spinner=False)
+def get_preview_image(file_bytes, file_name):
+    """アップロードされたPDF(1ページ目)または画像のサムネイルを生成して返す"""
+    ext = file_name.lower().split(".")[-1]
+    try:
+        if ext == "pdf":
+            pages = convert_from_bytes(file_bytes, dpi=72, first_page=1, last_page=1)
+            img = pages[0].convert("RGB")
+        else:
+            img = Image.open(io.BytesIO(file_bytes)).convert("RGB")
+        img.thumbnail((240, 240))
+        return img
+    except Exception:
+        return None
+
+def manage_ordered_files(files, key_prefix):
+    """プレビュー表示と上下ボタンでの並び替えを行い、並び替え済みのファイルリストを返す"""
+    if not files:
+        return []
+
+    state_key = f"file_order_{key_prefix}"
+    file_map = {f.file_id: f for f in files}
+
+    # セッション状態の順序リストを現在のアップロード状況と同期
+    if state_key not in st.session_state:
+        st.session_state[state_key] = list(file_map.keys())
+    else:
+        current_ids = [fid for fid in st.session_state[state_key] if fid in file_map]
+        for fid in file_map:
+            if fid not in current_ids:
+                current_ids.append(fid)
+        st.session_state[state_key] = current_ids
+
+    ordered_ids = st.session_state[state_key]
+    total = len(ordered_ids)
+
+    st.caption("▼ プレビューと順番（複数ファイルは ⬆️ / ⬇️ で入れ替え可能）")
+
+    for i, fid in enumerate(ordered_ids):
+        f = file_map[fid]
+        col_prev, col_info, col_up, col_down = st.columns([1.4, 3.6, 0.7, 0.7])
+
+        with col_prev:
+            preview = get_preview_image(f.getvalue(), f.name)
+            if preview:
+                st.image(preview, width=90)
+            else:
+                st.write("📄")
+
+        with col_info:
+            st.markdown(f"**{i + 1}.** `{f.name}`")
+            if f.name.lower().endswith(".pdf"):
+                st.caption("※PDFの1ページ目を表示中")
+
+        if total > 1:
+            with col_up:
+                if st.button("⬆️", key=f"up_{key_prefix}_{fid}", disabled=(i == 0)):
+                    ordered_ids[i], ordered_ids[i - 1] = ordered_ids[i - 1], ordered_ids[i]
+                    st.session_state[state_key] = ordered_ids
+                    st.rerun()
+            with col_down:
+                if st.button("⬇️", key=f"down_{key_prefix}_{fid}", disabled=(i == total - 1)):
+                    ordered_ids[i], ordered_ids[i + 1] = ordered_ids[i + 1], ordered_ids[i]
+                    st.session_state[state_key] = ordered_ids
+                    st.rerun()
+
+    return [file_map[fid] for fid in ordered_ids]
+
+# ==========================================
+# 3. 表紙・背景・見出しの設定
 # ==========================================
 st.header("1. 表紙・背景・見出しの設定")
 cover_file = st.file_uploader(
     "📕 団体紹介の表紙（PDF / 画像・任意）※背景には貼らずそのまま先頭に結合されます",
     type=["pdf", "jpg", "jpeg", "png"]
 )
+if cover_file:
+    cover_prev = get_preview_image(cover_file.getvalue(), cover_file.name)
+    if cover_prev:
+        st.image(cover_prev, caption="表紙プレビュー", width=120)
+
 bg_file = st.file_uploader(
     "🖼️ チラシページの背景画像（JPG / PNG・任意）※未指定なら白紙A4",
     type=["jpg", "jpeg", "png"]
 )
+if bg_file:
+    bg_prev = get_preview_image(bg_file.getvalue(), bg_file.name)
+    if bg_prev:
+        st.image(bg_prev, caption="背景プレビュー", width=120)
 
 col_h1, col_h2 = st.columns(2)
 with col_h1:
@@ -37,35 +118,8 @@ with col_h2:
     margin_pct = st.slider("左右・下の余白（％）", min_value=0, max_value=12, value=5, step=1)
 
 # ==========================================
-# 3. 団体ごとの提出枠（ファイル順指定つき）
+# 4. 団体ごとの提出枠
 # ==========================================
-def get_ordered_files(files, key_prefix):
-    """複数ファイルがある場合に順番入力欄を表示し、指定順に並べ替えて返す"""
-    if not files:
-        return []
-    if len(files) == 1:
-        return files
-
-    st.caption("▼ 結合する順番を指定（数字が小さいものが先になります）")
-    file_orders = []
-    for i, f in enumerate(files):
-        col_num, col_name = st.columns([1, 4])
-        with col_num:
-            order = st.number_input(
-                "順番",
-                min_value=1,
-                value=i + 1,
-                key=f"{key_prefix}_ord_{i}_{f.name}",
-                label_visibility="collapsed"
-            )
-        with col_name:
-            st.markdown(f"<div style='padding-top: 6px;'>📄 {f.name}</div>", unsafe_allow_html=True)
-        file_orders.append((order, i, f))
-
-    # 指定された数字順（同じ数字ならアップロード順）で並べ替え
-    file_orders.sort(key=lambda x: (x[0], x[1]))
-    return [item[2] for item in file_orders]
-
 st.header("2. 各団体のチラシをアップロード")
 st.write("上から順番に結合されます。空の枠は自動でスキップされます。")
 
@@ -90,7 +144,7 @@ for group_name in DEFAULT_GROUPS:
         accept_multiple_files=True,
         key=f"uploader_{group_name}"
     )
-    ordered_files = get_ordered_files(files, f"def_{group_name}")
+    ordered_files = manage_ordered_files(files, f"def_{group_name}")
     uploaded_data.append((display_name, ordered_files))
 
 # 追加枠
@@ -113,7 +167,7 @@ for idx, extra_name in enumerate(st.session_state.extra_groups):
         accept_multiple_files=True,
         key=f"uploader_extra_{idx}"
     )
-    ordered_files = get_ordered_files(files, f"ext_{idx}")
+    ordered_files = manage_ordered_files(files, f"ext_{idx}")
     uploaded_data.append((custom_name, ordered_files))
 
 if st.button("＋ 団体枠を追加"):
@@ -121,7 +175,7 @@ if st.button("＋ 団体枠を追加"):
     st.rerun()
 
 # ==========================================
-# 4. 画像変換・見出し付き貼り付け処理
+# 5. 画像変換・見出し付き貼り付け処理
 # ==========================================
 def file_to_images(uploaded_file):
     """PDF（複数ページ対応）または画像をPIL画像のリストに変換"""
@@ -157,21 +211,17 @@ def paste_to_page(content_img, bg_img, margin_ratio, header_text=None, font_size
         header_y = int(h * 0.035)
         max_text_w = w - (margin_x * 2)
 
-        # 横幅に収まるように自動調整
         cur_size = font_size
         font = ImageFont.truetype(FONT_PATH_TITLE, cur_size)
         while draw.textlength(header_text, font=font) > max_text_w and cur_size > 24:
             cur_size -= 2
             font = ImageFont.truetype(FONT_PATH_TITLE, cur_size)
 
-        # 左上に団体名を描画
         draw.text((margin_x, header_y), header_text, font=font, fill=(30, 30, 30))
 
-        # 団体名の下にアクセントラインを引く
         line_y = header_y + cur_size + 18
         draw.line([(margin_x, line_y), (w - margin_x, line_y)], fill=(120, 120, 120), width=3)
 
-        # チラシの開始位置（見出しのすぐ下）
         margin_top = line_y + 25
     else:
         margin_top = int(h * margin_ratio)
@@ -189,13 +239,13 @@ def paste_to_page(content_img, bg_img, margin_ratio, header_text=None, font_size
     page.info["dpi"] = (200, 200)
     return page
 
-# ==========================================
-# 5. PDF生成とダウンロード
-# ==========================================
 def to_fullwidth_num(n):
-    """半角数字を全角数字に変換する（2桁以上にも対応）"""
+    """半角数字を全角数字に変換する"""
     return str(n).translate(str.maketrans("0123456789", "０１２３４５６７８９"))
 
+# ==========================================
+# 6. PDF生成とダウンロード
+# ==========================================
 st.divider()
 st.header("3. PDFの生成")
 output_filename = st.text_input("保存するファイル名", value="おめぱん_団体紹介パート.pdf")
@@ -215,9 +265,9 @@ if st.button("🚀 団体紹介PDFを作成する"):
                 all_pages = []
                 page_summary = []
                 current_p = 1
-                group_num = 1  # 通し番号用カウンター
+                group_num = 1
 
-                # 1. 表紙の処理（背景には貼らず、そのままA4サイズに整えて先頭へ）
+                # 1. 表紙の処理
                 if cover_file:
                     cover_imgs = file_to_images(cover_file)
                     for img in cover_imgs:
@@ -232,14 +282,12 @@ if st.button("🚀 団体紹介PDFを作成する"):
                     if not files:
                         continue
 
-                    # 「１．団体名」の形式を作成
                     numbered_name = f"{to_fullwidth_num(group_num)}．{group_name}"
                     start_p = current_p
                     count = 0
 
                     for f in files:
                         for img in file_to_images(f):
-                            # 見出しを入れるかどうか判定
                             if header_mode == "全ページに入れる":
                                 h_text = numbered_name
                             elif header_mode == "各団体の1ページ目だけ入れる" and count == 0:
@@ -267,7 +315,6 @@ if st.button("🚀 団体紹介PDFを作成する"):
                     )
                     st.success(f"✅ 全 {len(all_pages)} ページのPDFが完成しました！")
 
-                    # 手動での目次作成に使えるページ数内訳（通し番号付き）
                     with st.expander("📋 ページ数内訳（手動での目次作成用）", expanded=True):
                         for g_name, s_p, e_p, cnt in page_summary:
                             if s_p == e_p:
