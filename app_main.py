@@ -130,7 +130,7 @@ with tab1:
         toc_title = st.text_input("目次の見出し", value="― 目次 ―", disabled=not enable_toc)
         page_num_start_mode = st.radio(
             "右下ページ番号の数え方",
-            ["主幹ページの最初を「1」とする", "表紙・目次を含めた通し番号にする"]
+            ["基本ページの最初を「1」とする", "表紙・目次を含めた通し番号にする"]
         )
     with col_s2:
         header_mode = st.radio(
@@ -143,6 +143,18 @@ with tab1:
         )
         header_font_size = st.slider("左上見出しの文字サイズ", 36, 80, 54, 2)
         margin_pct = st.slider("左右の余白（％）", 0, 12, 5, 1)
+
+    with st.expander("🎨 配色設定（目次・見出し・ページ番号）", expanded=False):
+        st.caption("目次の背景パネルは、共通背景の上にビラと同じサイズで配置されます。")
+        col_c1, col_c2 = st.columns(2)
+        with col_c1:
+            toc_bg_color = st.color_picker("目次の背景パネルの色", value="#FFFFFF", disabled=not enable_toc)
+            toc_title_color = st.color_picker("目次タイトル・セクション見出しの色", value="#141414", disabled=not enable_toc)
+            header_text_color = st.color_picker("団体紹介の左上見出しの色", value="#1E1E1E")
+        with col_c2:
+            toc_item_color = st.color_picker("目次項目・ページ番号の色", value="#282828", disabled=not enable_toc)
+            toc_dot_color = st.color_picker("目次の点線（・・・）の色", value="#AFAFAF", disabled=not enable_toc)
+            page_num_color = st.color_picker("右下ページ番号の色", value="#3C3C3C")
 
     with st.expander("🔤 フォントの変更（任意・未指定ならデフォルトを使用）", expanded=False):
         st.caption("変えたいときだけ .ttf / .otf ファイルをアップロードしてください。")
@@ -172,7 +184,7 @@ with tab2:
         col_n, col_d = st.columns([4, 1])
         with col_n:
             title = st.text_input(
-                f"主幹枠 {idx + 1}（目次に載るタイトル）",
+                f"基本枠 {idx + 1}（目次に載るタイトル）",
                 value=c_name,
                 key=f"core_name_{idx}"
             )
@@ -194,14 +206,14 @@ with tab2:
         core_data.append((title, ordered))
         st.divider()
 
-    if st.button("＋ 主幹ページの枠を追加"):
-        st.session_state.core_pages.append(f"主幹ページ {len(st.session_state.core_pages) + 1}")
+    if st.button("＋ 基本ページの枠を追加"):
+        st.session_state.core_pages.append(f"基本ページ {len(st.session_state.core_pages) + 1}")
         st.rerun()
 
-# --- タブ3：団体紹介（第1部：主幹五団体 / 第2部：その他団体） ---
+# --- タブ3：団体紹介（第1部：学生五団体 / 第2部：その他団体） ---
 with tab3:
     st.header("【第1部】学生五団体")
-    part1_title = st.text_input("第1部のセクション名（目次・扉ページ用）", value="学生五団体")
+    part1_title = st.text_input("第1部のセクション名（目次・扉ページ用）", value="学生五団体 紹介")
     cover_part1 = st.file_uploader(
         "📕 第1部の表紙（PDF / 画像・任意）※未指定でも下のチェックで簡易扉ページを自動生成できます",
         type=["pdf", "jpg", "jpeg", "png"],
@@ -224,8 +236,8 @@ with tab3:
         part1_data.append((disp, ordered))
 
     st.divider()
-    st.header("【第2部】その他の団体")
-    part2_title = st.text_input("第2部のセクション名（目次・扉ページ用）", value="その他の団体")
+    st.header("【第2部】その他の学生団体・関連企画")
+    part2_title = st.text_input("第2部のセクション名（目次・扉ページ用）", value="その他の学生団体・関連企画")
     cover_part2 = st.file_uploader(
         "📘 第2部の表紙（PDF / 画像・任意）",
         type=["pdf", "jpg", "jpeg", "png"],
@@ -269,6 +281,11 @@ with tab3:
 def to_fullwidth_num(n):
     return str(n).translate(str.maketrans("0123456789", "０１２３４５６７８９"))
 
+def hex_to_rgb(hex_color):
+    """#RRGGBB形式の色コードを(R, G, B)のタプルに変換"""
+    h = hex_color.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
 def load_font(font_source, size):
     """ファイルパス(str)またはアップロードされたbytesからImageFontを生成"""
     if isinstance(font_source, bytes):
@@ -292,7 +309,7 @@ def file_to_images(uploaded_file):
         images.append(Image.open(uploaded_file).convert("RGB"))
     return images
 
-def draw_page_number(page, page_num, font_reg_src):
+def draw_page_number(page, page_num, font_reg_src, color_rgb=(60, 60, 60)):
     """右下に控えめなページ番号を描画"""
     draw = ImageDraw.Draw(page)
     w, h = page.size
@@ -301,9 +318,9 @@ def draw_page_number(page, page_num, font_reg_src):
     tw = draw.textlength(num_str, font=font)
     x = w - tw - 75
     y = h - 85
-    draw.text((x, y), num_str, font=font, fill=(60, 60, 60))
+    draw.text((x, y), num_str, font=font, fill=color_rgb)
 
-def paste_to_page(content_img, bg_img, margin_ratio, font_bold_src, font_reg_src, header_text=None, font_size=54, page_num=None):
+def paste_to_page(content_img, bg_img, margin_ratio, font_bold_src, font_reg_src, header_text=None, font_size=54, page_num=None, header_rgb=(30, 30, 30), page_num_rgb=(60, 60, 60)):
     """背景にチラシを貼り付け、必要に応じて左上見出しと右下ページ番号を描画"""
     if bg_img is not None:
         page = bg_img.copy().resize(A4_SIZE, Image.Resampling.LANCZOS)
@@ -325,7 +342,7 @@ def paste_to_page(content_img, bg_img, margin_ratio, font_bold_src, font_reg_src
             cur_size -= 2
             font = load_font(font_bold_src, cur_size)
 
-        draw.text((margin_x, header_y), header_text, font=font, fill=(30, 30, 30))
+        draw.text((margin_x, header_y), header_text, font=font, fill=header_rgb)
         line_y = header_y + cur_size + 18
         draw.line([(margin_x, line_y), (w - margin_x, line_y)], fill=(120, 120, 120), width=3)
         margin_top = line_y + 25
@@ -344,12 +361,12 @@ def paste_to_page(content_img, bg_img, margin_ratio, font_bold_src, font_reg_src
     page.paste(fitted, (margin_x, margin_top))
 
     if page_num is not None:
-        draw_page_number(page, page_num, font_reg_src)
+        draw_page_number(page, page_num, font_reg_src, color_rgb=page_num_rgb)
 
     page.info["dpi"] = (200, 200)
     return page
 
-def create_section_divider(title_text, bg_img, font_bold_src, font_reg_src, page_num=None):
+def create_section_divider(title_text, bg_img, font_bold_src, font_reg_src, page_num=None, page_num_rgb=(60, 60, 60)):
     """セクション表紙が未アップロードのときに自動生成する簡易扉ページ"""
     if bg_img is not None:
         page = bg_img.copy().resize(A4_SIZE, Image.Resampling.LANCZOS)
@@ -373,12 +390,12 @@ def create_section_divider(title_text, bg_img, font_bold_src, font_reg_src, page
     draw.line([(margin_x, line_y), (w - margin_x, line_y)], fill=(80, 80, 80), width=5)
 
     if page_num is not None:
-        draw_page_number(page, page_num, font_reg_src)
+        draw_page_number(page, page_num, font_reg_src, color_rgb=page_num_rgb)
 
     page.info["dpi"] = (200, 200)
     return page
 
-def generate_toc_page(toc_items, title_text, bg_img, font_bold_src, font_reg_src):
+def generate_toc_page(toc_items, title_text, bg_img, margin_ratio, font_bold_src, font_reg_src, bg_rgb, title_rgb, item_rgb, dot_rgb):
     if bg_img is not None:
         page = bg_img.copy().resize(A4_SIZE, Image.Resampling.LANCZOS)
     else:
@@ -387,16 +404,21 @@ def generate_toc_page(toc_items, title_text, bg_img, font_bold_src, font_reg_src
     draw = ImageDraw.Draw(page)
     w, h = page.size
 
+    # 共通背景の上に、ビラと同じサイズ（余白）で単色の背景パネルを貼る
+    pad_x = int(w * margin_ratio)
+    pad_y = int(h * margin_ratio)
+    draw.rectangle([(pad_x, pad_y), (w - pad_x, h - pad_y)], fill=bg_rgb)
+
     font_title = load_font(font_bold_src, 78)
     font_sec = load_font(font_bold_src, 46)
     font_item = load_font(font_reg_src, 40)
 
     tw = draw.textlength(title_text, font=font_title)
-    draw.text(((w - tw) / 2, 180), title_text, font=font_title, fill=(20, 20, 20))
+    draw.text(((w - tw) / 2, pad_y + 90), title_text, font=font_title, fill=title_rgb)
 
-    margin_x = 150
-    y_start = 340
-    max_y = h - 180
+    margin_x = pad_x + 80
+    y_start = pad_y + 240
+    max_y = h - pad_y - 90
     total_rows = max(1, len(toc_items))
     line_step = min(88, max(54, (max_y - y_start) // total_rows))
 
@@ -419,19 +441,19 @@ def generate_toc_page(toc_items, title_text, bg_img, font_bold_src, font_reg_src
             name = name[:-2] + "…"
 
         if is_section:
-            draw.text((left_x, y), f"■ {name}", font=font, fill=(20, 20, 20))
+            draw.text((left_x, y), f"■ {name}", font=font, fill=title_rgb)
             if p_str:
-                draw.text((p_x, y), p_str, font=font, fill=(20, 20, 20))
+                draw.text((p_x, y), p_str, font=font, fill=title_rgb)
         else:
-            draw.text((left_x, y), name, font=font, fill=(40, 40, 40))
+            draw.text((left_x, y), name, font=font, fill=item_rgb)
             if p_str:
-                draw.text((p_x, y), p_str, font=font, fill=(40, 40, 40))
+                draw.text((p_x, y), p_str, font=font, fill=item_rgb)
                 dot_start = left_x + draw.textlength(name, font=font) + 20
                 dot_end = p_x - 20
                 if dot_end > dot_start:
                     dot_w = draw.textlength("・", font=font)
                     cnt = int((dot_end - dot_start) / dot_w)
-                    draw.text((dot_start, y), "・" * max(0, cnt), font=font, fill=(175, 175, 175))
+                    draw.text((dot_start, y), "・" * max(0, cnt), font=font, fill=dot_rgb)
 
         y += line_step
 
@@ -487,8 +509,10 @@ with tab4:
 
                     body_pages = []
                     toc_items = []
+                    header_rgb = hex_to_rgb(header_text_color)
+                    page_num_rgb = hex_to_rgb(page_num_color)
 
-                    # 3. 主幹ページ（見出しなし・背景貼り付け＋右下ページ数）
+                    # 3. 基本ページ（見出しなし・背景貼り付け＋右下ページ数）
                     for title, files in core_data:
                         if not files:
                             continue
@@ -498,7 +522,8 @@ with tab4:
                                 p = paste_to_page(
                                     img, bg_img_common, margin_ratio,
                                     font_bold_src, font_reg_src,
-                                    header_text=None, page_num=current_p
+                                    header_text=None, page_num=current_p,
+                                    page_num_rgb=page_num_rgb
                                 )
                                 body_pages.append(p)
                                 current_p += 1
@@ -512,13 +537,16 @@ with tab4:
                         if sec_cover:
                             for img in file_to_images(sec_cover):
                                 p = ImageOps.pad(img, A4_SIZE, color=(255, 255, 255), method=Image.Resampling.LANCZOS)
-                                draw_page_number(p, current_p, font_reg_src)
+                                draw_page_number(p, current_p, font_reg_src, color_rgb=page_num_rgb)
                                 p.info["dpi"] = (200, 200)
                                 body_pages.append(p)
                                 current_p += 1
                             toc_items.append({"type": "section", "title": sec_title, "page": sec_start_p})
                         elif auto_div:
-                            p = create_section_divider(sec_title, bg_img_common, font_bold_src, font_reg_src, page_num=current_p)
+                            p = create_section_divider(
+                                sec_title, bg_img_common, font_bold_src, font_reg_src,
+                                page_num=current_p, page_num_rgb=page_num_rgb
+                            )
                             body_pages.append(p)
                             toc_items.append({"type": "section", "title": sec_title, "page": sec_start_p})
                             current_p += 1
@@ -539,7 +567,9 @@ with tab4:
                                         font_bold_src, font_reg_src,
                                         header_text=h_text,
                                         font_size=header_font_size,
-                                        page_num=current_p
+                                        page_num=current_p,
+                                        header_rgb=header_rgb,
+                                        page_num_rgb=page_num_rgb
                                     )
                                     body_pages.append(p)
                                     current_p += 1
@@ -549,7 +579,7 @@ with tab4:
 
                         return current_p, g_num
 
-                    # 第1部：主幹五団体
+                    # 第1部：学生五団体
                     next_num = 1
                     if has_p1:
                         current_p, next_num = build_group_section(part1_title, cover_part1, auto_div_p1, part1_data, 1, current_p)
@@ -562,9 +592,18 @@ with tab4:
                     # 5. 目次ページの自動生成
                     toc_pages = []
                     if enable_toc and toc_items:
-                        toc_pages.append(generate_toc_page(toc_items, toc_title, bg_img_toc, font_bold_src, font_reg_src))
+                        toc_pages.append(
+                            generate_toc_page(
+                                toc_items, toc_title, bg_img_toc, margin_ratio,
+                                font_bold_src, font_reg_src,
+                                hex_to_rgb(toc_bg_color),
+                                hex_to_rgb(toc_title_color),
+                                hex_to_rgb(toc_item_color),
+                                hex_to_rgb(toc_dot_color)
+                            )
+                        )
 
-                    # 6. 最終結合（表紙 → 目次 → 主幹ページ → 団体紹介）
+                    # 6. 最終結合（表紙 → 目次 → 基本ページ → 団体紹介）
                     all_pages = cover_pages + toc_pages + body_pages
                     if all_pages:
                         out_path = "omepan_complete.pdf"
