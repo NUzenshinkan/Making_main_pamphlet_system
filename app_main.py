@@ -33,7 +33,7 @@ def get_preview_image(file_bytes, file_name):
         return None
 
 def manage_ordered_files(files, key_prefix):
-    """プレビュー表示＋⬆️⬇️ボタンでの並び替え"""
+    """プレビュー表示＋↑↓ボタンでの並び替え"""
     if not files:
         return []
 
@@ -65,12 +65,12 @@ def manage_ordered_files(files, key_prefix):
             st.markdown(f"**{i + 1}.** `{f.name}`")
         if total > 1:
             with col_up:
-                if st.button("⬆️", key=f"up_{key_prefix}_{fid}", disabled=(i == 0)):
+                if st.button("↑", key=f"up_{key_prefix}_{fid}", disabled=(i == 0)):
                     ordered_ids[i], ordered_ids[i - 1] = ordered_ids[i - 1], ordered_ids[i]
                     st.session_state[state_key] = ordered_ids
                     st.rerun()
             with col_down:
-                if st.button("⬇️", key=f"down_{key_prefix}_{fid}", disabled=(i == total - 1)):
+                if st.button("↓", key=f"down_{key_prefix}_{fid}", disabled=(i == total - 1)):
                     ordered_ids[i], ordered_ids[i + 1] = ordered_ids[i + 1], ordered_ids[i]
                     st.session_state[state_key] = ordered_ids
                     st.rerun()
@@ -82,7 +82,7 @@ def manage_ordered_files(files, key_prefix):
 # ==========================================
 tab1, tab2, tab3, tab4 = st.tabs([
     "⚙️ 1. 表紙・背景・設定",
-    "📝 2. 主幹ページ",
+    "📝 2. 基本ページ",
     "🏫 3. 団体紹介",
     "🚀 4. 生成・ダウンロード"
 ])
@@ -200,8 +200,8 @@ with tab2:
 
 # --- タブ3：団体紹介（第1部：主幹五団体 / 第2部：その他団体） ---
 with tab3:
-    st.header("【第1部】主幹五団体")
-    part1_title = st.text_input("第1部のセクション名（目次・扉ページ用）", value="主幹五団体 紹介")
+    st.header("【第1部】学生五団体")
+    part1_title = st.text_input("第1部のセクション名（目次・扉ページ用）", value="学生五団体")
     cover_part1 = st.file_uploader(
         "📕 第1部の表紙（PDF / 画像・任意）※未指定でも下のチェックで簡易扉ページを自動生成できます",
         type=["pdf", "jpg", "jpeg", "png"],
@@ -224,8 +224,8 @@ with tab3:
         part1_data.append((disp, ordered))
 
     st.divider()
-    st.header("【第2部】その他の学生団体・関連企画")
-    part2_title = st.text_input("第2部のセクション名（目次・扉ページ用）", value="その他の学生団体・関連企画")
+    st.header("【第2部】その他の団体")
+    part2_title = st.text_input("第2部のセクション名（目次・扉ページ用）", value="その他の団体")
     cover_part2 = st.file_uploader(
         "📘 第2部の表紙（PDF / 画像・任意）",
         type=["pdf", "jpg", "jpeg", "png"],
