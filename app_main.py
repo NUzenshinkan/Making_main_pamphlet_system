@@ -5,21 +5,21 @@ import io
 import os
 
 # ==========================================
-# 1. ページ設定とUI
+# 1. ページ設定と定数
 # ==========================================
-st.set_page_config(page_title="おめぱん_団体紹介自動作成システム", layout="centered")
-st.title("📄 おめぱん_団体紹介自動作成システム")
-st.write("表紙と各団体のチラシをまとめ、各ページの左上に通し番号付きの団体名見出しを自動で入れます。")
+st.set_page_config(page_title="おめぱん 全自動生成システム", layout="centered")
+st.title("📖 おめぱん 全自動生成システム")
+st.write("表紙・自動目次・主幹ページ・団体紹介（第1部/第2部）を、背景合成＆右下ページ番号付きで1冊のPDFにまとめます。")
 
 A4_SIZE = (1654, 2339)  # A4 200dpi
-FONT_PATH_TITLE = "NotoSansJP-Medium.ttf"
+DEFAULT_FONT_BOLD = "NotoSansJP-Medium.ttf"
+DEFAULT_FONT_REG = "NotoSansJP-Regular.ttf" if os.path.exists("NotoSansJP-Regular.ttf") else DEFAULT_FONT_BOLD
 
 # ==========================================
-# 2. プレビュー生成（キャッシュで高速化）
+# 2. プレビュー＆並び替えUI（共通パーツ）
 # ==========================================
 @st.cache_data(show_spinner=False)
 def get_preview_image(file_bytes, file_name):
-    """アップロードされたPDF(1ページ目)または画像のサムネイルを生成して返す"""
     ext = file_name.lower().split(".")[-1]
     try:
         if ext == "pdf":
@@ -33,14 +33,13 @@ def get_preview_image(file_bytes, file_name):
         return None
 
 def manage_ordered_files(files, key_prefix):
-    """プレビュー表示と上下ボタンでの並び替えを行い、並び替え済みのファイルリストを返す"""
+    """プレビュー表示＋↑↓ボタンでの並び替え"""
     if not files:
         return []
 
     state_key = f"file_order_{key_prefix}"
     file_map = {f.file_id: f for f in files}
 
-    # セッション状態の順序リストを現在のアップロード状況と同期
     if state_key not in st.session_state:
         st.session_state[state_key] = list(file_map.keys())
     else:
@@ -53,24 +52,17 @@ def manage_ordered_files(files, key_prefix):
     ordered_ids = st.session_state[state_key]
     total = len(ordered_ids)
 
-    st.caption("▼ プレビューと順番（複数ファイルは ↑ / ↓ で入れ替え可能）")
-
     for i, fid in enumerate(ordered_ids):
         f = file_map[fid]
-        col_prev, col_info, col_up, col_down = st.columns([1.4, 3.6, 0.7, 0.7])
-
+        col_prev, col_info, col_up, col_down = st.columns([1.3, 3.7, 0.7, 0.7])
         with col_prev:
-            preview = get_preview_image(f.getvalue(), f.name)
-            if preview:
-                st.image(preview, width=90)
+            prev = get_preview_image(f.getvalue(), f.name)
+            if prev:
+                st.image(prev, width=85)
             else:
                 st.write("📄")
-
         with col_info:
             st.markdown(f"**{i + 1}.** `{f.name}`")
-            if f.name.lower().endswith(".pdf"):
-                st.caption("※PDFの1ページ目を表示中")
-
         if total > 1:
             with col_up:
                 if st.button("↑", key=f"up_{key_prefix}_{fid}", disabled=(i == 0)):
@@ -86,99 +78,204 @@ def manage_ordered_files(files, key_prefix):
     return [file_map[fid] for fid in ordered_ids]
 
 # ==========================================
-# 3. 表紙・背景・見出しの設定
+# 3. タブ構成のUI
 # ==========================================
-st.header("1. 表紙・背景・見出しの設定")
-cover_file = st.file_uploader(
-    "📕 団体紹介の表紙（PDF / 画像・任意）※背景には貼らずそのまま先頭に結合されます",
-    type=["pdf", "jpg", "jpeg", "png"]
-)
-if cover_file:
-    cover_prev = get_preview_image(cover_file.getvalue(), cover_file.name)
-    if cover_prev:
-        st.image(cover_prev, caption="表紙プレビュー", width=120)
+tab1, tab2, tab3, tab4 = st.tabs([
+    "⚙️ 1. 表紙・背景・設定",
+    "📝 2. 主幹ページ",
+    "🏫 3. 団体紹介",
+    "🚀 4. 生成・ダウンロード"
+])
 
-bg_file = st.file_uploader(
-    "🖼️ チラシページの背景画像（JPG / PNG・任意）※未指定なら白紙A4",
-    type=["jpg", "jpeg", "png"]
-)
-if bg_file:
-    bg_prev = get_preview_image(bg_file.getvalue(), bg_file.name)
-    if bg_prev:
-        st.image(bg_prev, caption="背景プレビュー", width=120)
-
-col_h1, col_h2 = st.columns(2)
-with col_h1:
-    header_mode = st.radio(
-        "左上見出しの入れ方",
-        ["全ページに入れる", "各団体の1ページ目だけ入れる", "入れない"]
-    )
-with col_h2:
-    header_font_size = st.slider("見出しの文字サイズ", min_value=36, max_value=80, value=54, step=2)
-    margin_pct = st.slider("左右・下の余白（％）", min_value=0, max_value=12, value=5, step=1)
-
-# ==========================================
-# 4. 団体ごとの提出枠
-# ==========================================
-st.header("2. 各団体のチラシをアップロード")
-st.write("上から順番に結合されます。空の枠は自動でスキップされます。")
-
-DEFAULT_GROUPS = ["名大祭", "生協", "体育会", "文サ連", "全学会", "その他"]
-
-if "extra_groups" not in st.session_state:
-    st.session_state.extra_groups = []
-
-uploaded_data = []
-
-# 固定の6枠
-for group_name in DEFAULT_GROUPS:
-    st.subheader(f"📁 {group_name}")
-    display_name = st.text_input(
-        "左上に印字する見出し名",
-        value=group_name,
-        key=f"display_{group_name}"
-    )
-    files = st.file_uploader(
-        f"{group_name}のファイル（PDF / JPG / PNG・複数可）",
+# --- タブ1：表紙・背景・共通設定 ---
+with tab1:
+    st.header("表紙と背景画像")
+    cover_main = st.file_uploader(
+        "📕 冊子の表紙（PDF / 画像・任意）※背景なし・ページ番号なしで先頭に結合",
         type=["pdf", "jpg", "jpeg", "png"],
-        accept_multiple_files=True,
-        key=f"uploader_{group_name}"
+        key="cover_main"
     )
-    ordered_files = manage_ordered_files(files, f"def_{group_name}")
-    uploaded_data.append((display_name, ordered_files))
+    if cover_main:
+        p = get_preview_image(cover_main.getvalue(), cover_main.name)
+        if p:
+            st.image(p, caption="表紙プレビュー", width=120)
 
-# 追加枠
-for idx, extra_name in enumerate(st.session_state.extra_groups):
-    st.subheader(f"📁 追加枠 {idx + 1}")
-    col_name, col_del = st.columns([4, 1])
-    with col_name:
-        custom_name = st.text_input("左上に印字する見出し名", value=extra_name, key=f"extra_name_{idx}")
-        st.session_state.extra_groups[idx] = custom_name
-    with col_del:
-        st.write("")
-        st.write("")
-        if st.button("削除", key=f"del_btn_{idx}"):
-            st.session_state.extra_groups.pop(idx)
-            st.rerun()
+    col_bg1, col_bg2 = st.columns(2)
+    with col_bg1:
+        bg_common = st.file_uploader(
+            "🖼️ 本文の共通背景（JPG / PNG・任意）",
+            type=["jpg", "jpeg", "png"],
+            key="bg_common"
+        )
+        if bg_common:
+            p = get_preview_image(bg_common.getvalue(), bg_common.name)
+            if p:
+                st.image(p, caption="共通背景", width=100)
+    with col_bg2:
+        bg_toc = st.file_uploader(
+            "🖼️ 目次専用の背景（JPG / PNG・任意）※未指定なら共通背景",
+            type=["jpg", "jpeg", "png"],
+            key="bg_toc"
+        )
+        if bg_toc:
+            p = get_preview_image(bg_toc.getvalue(), bg_toc.name)
+            if p:
+                st.image(p, caption="目次背景", width=100)
 
-    files = st.file_uploader(
-        f"{custom_name}のファイル（PDF / JPG / PNG・複数可）",
+    st.divider()
+    st.header("目次・見出し・ページ番号の設定")
+    col_s1, col_s2 = st.columns(2)
+    with col_s1:
+        enable_toc = st.checkbox("📑 目次ページを自動生成する", value=True)
+        toc_title = st.text_input("目次の見出し", value="― 目次 ―", disabled=not enable_toc)
+        page_num_start_mode = st.radio(
+            "右下ページ番号の数え方",
+            ["主幹ページの最初を「1」とする", "表紙・目次を含めた通し番号にする"]
+        )
+    with col_s2:
+        header_mode = st.radio(
+            "団体紹介の左上見出し",
+            ["全ページに入れる", "各団体の1ページ目だけ入れる"]
+        )
+        numbering_mode = st.radio(
+            "第2部（その他団体）の通し番号",
+            ["第2部で「１．」から振り直す", "第1部から連番を続ける（６．〜）"]
+        )
+        header_font_size = st.slider("左上見出しの文字サイズ", 36, 80, 54, 2)
+        margin_pct = st.slider("左右の余白（％）", 0, 12, 5, 1)
+
+    with st.expander("🔤 フォントの変更（任意・未指定ならデフォルトを使用）", expanded=False):
+        st.caption("変えたいときだけ .ttf / .otf ファイルをアップロードしてください。")
+        col_f1, col_f2 = st.columns(2)
+        with col_f1:
+            custom_font_bold = st.file_uploader("見出し・太字用フォント", type=["ttf", "otf"], key="font_bold")
+        with col_f2:
+            custom_font_reg = st.file_uploader("目次項目・ページ番号用フォント", type=["ttf", "otf"], key="font_reg")
+
+# --- タブ2：主幹ページ（上にページ名なし・背景貼り付け＋右下ページ数） ---
+with tab2:
+    st.header("主幹ページ（挨拶・細道・クラス結成会など）")
+    st.write("目次の直後に入ります。タイトルの修正・削除・枠の追加が可能で、各枠に複数PDFを入れられます。")
+
+    if "core_pages" not in st.session_state:
+        st.session_state.core_pages = [
+            "全新歓とは",
+            "委員長挨拶",
+            "名大生の１年",
+            "細道の説明",
+            "細道全体図",
+            "クラス結成会について"
+        ]
+
+    core_data = []
+    for idx, c_name in enumerate(st.session_state.core_pages):
+        col_n, col_d = st.columns([4, 1])
+        with col_n:
+            title = st.text_input(
+                f"主幹枠 {idx + 1}（目次に載るタイトル）",
+                value=c_name,
+                key=f"core_name_{idx}"
+            )
+            st.session_state.core_pages[idx] = title
+        with col_d:
+            st.write("")
+            st.write("")
+            if st.button("削除", key=f"del_core_{idx}"):
+                st.session_state.core_pages.pop(idx)
+                st.rerun()
+
+        files = st.file_uploader(
+            f"「{title}」のファイル（PDF / 画像・複数可）",
+            type=["pdf", "jpg", "jpeg", "png"],
+            accept_multiple_files=True,
+            key=f"uploader_core_{idx}"
+        )
+        ordered = manage_ordered_files(files, f"core_{idx}")
+        core_data.append((title, ordered))
+        st.divider()
+
+    if st.button("＋ 主幹ページの枠を追加"):
+        st.session_state.core_pages.append(f"主幹ページ {len(st.session_state.core_pages) + 1}")
+        st.rerun()
+
+# --- タブ3：団体紹介（第1部：主幹五団体 / 第2部：その他団体） ---
+with tab3:
+    st.header("【第1部】主幹五団体")
+    part1_title = st.text_input("第1部のセクション名（目次・扉ページ用）", value="主幹五団体 紹介")
+    cover_part1 = st.file_uploader(
+        "📕 第1部の表紙（PDF / 画像・任意）※未指定でも下のチェックで簡易扉ページを自動生成できます",
         type=["pdf", "jpg", "jpeg", "png"],
-        accept_multiple_files=True,
-        key=f"uploader_extra_{idx}"
+        key="cover_part1"
     )
-    ordered_files = manage_ordered_files(files, f"ext_{idx}")
-    uploaded_data.append((custom_name, ordered_files))
+    auto_div_p1 = st.checkbox("表紙未指定の場合、第1部の簡易扉ページを自動生成する", value=True, disabled=(cover_part1 is not None))
 
-if st.button("＋ 団体枠を追加"):
-    st.session_state.extra_groups.append(f"追加団体{len(st.session_state.extra_groups) + 1}")
-    st.rerun()
+    MAIN_GROUPS = ["名大祭", "生協", "体育会", "文サ連", "全学会"]
+    part1_data = []
+    for g_name in MAIN_GROUPS:
+        st.subheader(f"📁 {g_name}")
+        disp = st.text_input("左上に印字する団体名（目次にも反映）", value=g_name, key=f"disp_p1_{g_name}")
+        files = st.file_uploader(
+            f"{g_name}のファイル（PDF / 画像・複数可）",
+            type=["pdf", "jpg", "jpeg", "png"],
+            accept_multiple_files=True,
+            key=f"up_p1_{g_name}"
+        )
+        ordered = manage_ordered_files(files, f"p1_{g_name}")
+        part1_data.append((disp, ordered))
+
+    st.divider()
+    st.header("【第2部】その他の学生団体・関連企画")
+    part2_title = st.text_input("第2部のセクション名（目次・扉ページ用）", value="その他の学生団体・関連企画")
+    cover_part2 = st.file_uploader(
+        "📘 第2部の表紙（PDF / 画像・任意）",
+        type=["pdf", "jpg", "jpeg", "png"],
+        key="cover_part2"
+    )
+    auto_div_p2 = st.checkbox("表紙未指定の場合、第2部の簡易扉ページを自動生成する", value=True, disabled=(cover_part2 is not None))
+
+    if "part2_groups" not in st.session_state:
+        st.session_state.part2_groups = ["リユース市", "理学部自治会"]
+
+    part2_data = []
+    for idx, g_name in enumerate(st.session_state.part2_groups):
+        st.subheader(f"📁 その他枠 {idx + 1}")
+        col_n, col_d = st.columns([4, 1])
+        with col_n:
+            disp = st.text_input("左上に印字する団体名（目次にも反映）", value=g_name, key=f"p2_name_{idx}")
+            st.session_state.part2_groups[idx] = disp
+        with col_d:
+            st.write("")
+            st.write("")
+            if st.button("削除", key=f"del_p2_{idx}"):
+                st.session_state.part2_groups.pop(idx)
+                st.rerun()
+
+        files = st.file_uploader(
+            f"{disp}のファイル（PDF / 画像・複数可）",
+            type=["pdf", "jpg", "jpeg", "png"],
+            accept_multiple_files=True,
+            key=f"up_p2_{idx}"
+        )
+        ordered = manage_ordered_files(files, f"p2_{idx}")
+        part2_data.append((disp, ordered))
+
+    if st.button("＋ 第2部に団体枠を追加"):
+        st.session_state.part2_groups.append(f"その他団体{len(st.session_state.part2_groups) + 1}")
+        st.rerun()
 
 # ==========================================
-# 5. 画像変換・見出し付き貼り付け処理
+# 4. 画像処理・描画エンジン
 # ==========================================
+def to_fullwidth_num(n):
+    return str(n).translate(str.maketrans("0123456789", "０１２３４５６７８９"))
+
+def load_font(font_source, size):
+    """ファイルパス(str)またはアップロードされたbytesからImageFontを生成"""
+    if isinstance(font_source, bytes):
+        return ImageFont.truetype(io.BytesIO(font_source), size)
+    return ImageFont.truetype(font_source, size)
+
 def file_to_images(uploaded_file):
-    """PDF（複数ページ対応）または画像をPIL画像のリストに変換"""
     ext = uploaded_file.name.lower().split(".")[-1]
     images = []
     if ext == "pdf":
@@ -195,8 +292,19 @@ def file_to_images(uploaded_file):
         images.append(Image.open(uploaded_file).convert("RGB"))
     return images
 
-def paste_to_page(content_img, bg_img, margin_ratio, header_text=None, font_size=54):
-    """背景（または白紙A4）にチラシを貼り付け、指定があれば左上に団体名を描画"""
+def draw_page_number(page, page_num, font_reg_src):
+    """右下に控えめなページ番号を描画"""
+    draw = ImageDraw.Draw(page)
+    w, h = page.size
+    font = load_font(font_reg_src, 36)
+    num_str = str(page_num)
+    tw = draw.textlength(num_str, font=font)
+    x = w - tw - 75
+    y = h - 85
+    draw.text((x, y), num_str, font=font, fill=(60, 60, 60))
+
+def paste_to_page(content_img, bg_img, margin_ratio, font_bold_src, font_reg_src, header_text=None, font_size=54, page_num=None):
+    """背景にチラシを貼り付け、必要に応じて左上見出しと右下ページ番号を描画"""
     if bg_img is not None:
         page = bg_img.copy().resize(A4_SIZE, Image.Resampling.LANCZOS)
     else:
@@ -204,7 +312,7 @@ def paste_to_page(content_img, bg_img, margin_ratio, header_text=None, font_size
 
     w, h = page.size
     margin_x = int(w * margin_ratio)
-    margin_bottom = int(h * margin_ratio)
+    margin_bottom = max(int(h * margin_ratio), 105 if page_num is not None else int(h * margin_ratio))
 
     if header_text:
         draw = ImageDraw.Draw(page)
@@ -212,16 +320,14 @@ def paste_to_page(content_img, bg_img, margin_ratio, header_text=None, font_size
         max_text_w = w - (margin_x * 2)
 
         cur_size = font_size
-        font = ImageFont.truetype(FONT_PATH_TITLE, cur_size)
+        font = load_font(font_bold_src, cur_size)
         while draw.textlength(header_text, font=font) > max_text_w and cur_size > 24:
             cur_size -= 2
-            font = ImageFont.truetype(FONT_PATH_TITLE, cur_size)
+            font = load_font(font_bold_src, cur_size)
 
         draw.text((margin_x, header_y), header_text, font=font, fill=(30, 30, 30))
-
         line_y = header_y + cur_size + 18
         draw.line([(margin_x, line_y), (w - margin_x, line_y)], fill=(120, 120, 120), width=3)
-
         margin_top = line_y + 25
     else:
         margin_top = int(h * margin_ratio)
@@ -236,99 +342,257 @@ def paste_to_page(content_img, bg_img, margin_ratio, header_text=None, font_size
         method=Image.Resampling.LANCZOS
     )
     page.paste(fitted, (margin_x, margin_top))
+
+    if page_num is not None:
+        draw_page_number(page, page_num, font_reg_src)
+
     page.info["dpi"] = (200, 200)
     return page
 
-def to_fullwidth_num(n):
-    """半角数字を全角数字に変換する"""
-    return str(n).translate(str.maketrans("0123456789", "０１２３４５６７８９"))
-
-# ==========================================
-# 6. PDF生成とダウンロード
-# ==========================================
-st.divider()
-st.header("3. PDFの生成")
-output_filename = st.text_input("保存するファイル名", value="おめぱん_団体紹介パート.pdf")
-
-if st.button("🚀 団体紹介PDFを作成する"):
-    has_any_file = (cover_file is not None) or any(len(files) > 0 for _, files in uploaded_data)
-
-    if not has_any_file:
-        st.warning("⚠️ 少なくとも1つのファイルをアップロードしてください。")
-    elif header_mode != "入れない" and not os.path.exists(FONT_PATH_TITLE):
-        st.error(f"⚠️ 見出しを描画するためのフォントファイル（{FONT_PATH_TITLE}）がリポジトリに見つかりません。")
+def create_section_divider(title_text, bg_img, font_bold_src, font_reg_src, page_num=None):
+    """セクション表紙が未アップロードのときに自動生成する簡易扉ページ"""
+    if bg_img is not None:
+        page = bg_img.copy().resize(A4_SIZE, Image.Resampling.LANCZOS)
     else:
-        try:
-            with st.spinner("PDFを作成しています..."):
-                bg_image = Image.open(bg_file).convert("RGB") if bg_file else None
-                margin_ratio = margin_pct / 100.0
-                all_pages = []
-                page_summary = []
-                current_p = 1
-                group_num = 1
+        page = Image.new("RGB", A4_SIZE, (255, 255, 255))
 
-                # 1. 表紙の処理
-                if cover_file:
-                    cover_imgs = file_to_images(cover_file)
-                    for img in cover_imgs:
-                        p = ImageOps.pad(img, A4_SIZE, color=(255, 255, 255), method=Image.Resampling.LANCZOS)
-                        p.info["dpi"] = (200, 200)
-                        all_pages.append(p)
-                    page_summary.append(("表紙", 1, len(cover_imgs), len(cover_imgs)))
-                    current_p += len(cover_imgs)
+    draw = ImageDraw.Draw(page)
+    w, h = page.size
+    margin_x = int(w * 0.12)
+    max_w = w - (margin_x * 2)
 
-                # 2. 各団体のチラシを順番に処理
-                for group_name, files in uploaded_data:
-                    if not files:
-                        continue
+    cur_size = 90
+    font = load_font(font_bold_src, cur_size)
+    while draw.textlength(title_text, font=font) > max_w and cur_size > 36:
+        cur_size -= 4
+        font = load_font(font_bold_src, cur_size)
 
-                    numbered_name = f"{to_fullwidth_num(group_num)}．{group_name}"
-                    start_p = current_p
-                    count = 0
+    y = int(h * 0.42)
+    draw.text((margin_x, y), title_text, font=font, fill=(30, 30, 30))
+    line_y = y + cur_size + 35
+    draw.line([(margin_x, line_y), (w - margin_x, line_y)], fill=(80, 80, 80), width=5)
 
-                    for f in files:
-                        for img in file_to_images(f):
-                            if header_mode == "全ページに入れる":
-                                h_text = numbered_name
-                            elif header_mode == "各団体の1ページ目だけ入れる" and count == 0:
-                                h_text = numbered_name
-                            else:
-                                h_text = None
+    if page_num is not None:
+        draw_page_number(page, page_num, font_reg_src)
 
-                            page_img = paste_to_page(img, bg_image, margin_ratio, h_text, header_font_size)
-                            all_pages.append(page_img)
-                            count += 1
+    page.info["dpi"] = (200, 200)
+    return page
 
-                    if count > 0:
-                        end_p = start_p + count - 1
-                        page_summary.append((numbered_name, start_p, end_p, count))
-                        current_p += count
-                        group_num += 1
+def generate_toc_page(toc_items, title_text, bg_img, font_bold_src, font_reg_src):
+    if bg_img is not None:
+        page = bg_img.copy().resize(A4_SIZE, Image.Resampling.LANCZOS)
+    else:
+        page = Image.new("RGB", A4_SIZE, (255, 255, 255))
 
-                if all_pages:
-                    out_path = "omepan_groups.pdf"
-                    all_pages[0].save(
-                        out_path,
-                        save_all=True,
-                        append_images=all_pages[1:],
-                        resolution=200.0
-                    )
-                    st.success(f"✅ 全 {len(all_pages)} ページのPDFが完成しました！")
+    draw = ImageDraw.Draw(page)
+    w, h = page.size
 
-                    with st.expander("📋 ページ数内訳（手動での目次作成用）", expanded=True):
-                        for g_name, s_p, e_p, cnt in page_summary:
-                            if s_p == e_p:
-                                st.write(f"- **{g_name}** ： {s_p}ページ目（計{cnt}ページ）")
-                            else:
-                                st.write(f"- **{g_name}** ： {s_p}〜{e_p}ページ目（計{cnt}ページ）")
+    font_title = load_font(font_bold_src, 78)
+    font_sec = load_font(font_bold_src, 46)
+    font_item = load_font(font_reg_src, 40)
 
-                    final_name = output_filename if output_filename.endswith(".pdf") else f"{output_filename}.pdf"
-                    with open(out_path, "rb") as f:
-                        st.download_button(
-                            label=f"📥 {final_name} をダウンロード",
-                            data=f,
-                            file_name=final_name,
-                            mime="application/pdf"
+    tw = draw.textlength(title_text, font=font_title)
+    draw.text(((w - tw) / 2, 180), title_text, font=font_title, fill=(20, 20, 20))
+
+    margin_x = 150
+    y_start = 340
+    max_y = h - 180
+    total_rows = max(1, len(toc_items))
+    line_step = min(88, max(54, (max_y - y_start) // total_rows))
+
+    y = y_start
+    for row in toc_items:
+        if y > max_y:
+            break
+
+        is_section = (row["type"] == "section")
+        font = font_sec if is_section else font_item
+        left_x = margin_x if is_section else margin_x + (30 if row.get("indent") else 0)
+        p_num = row["page"]
+        p_str = f"p.{p_num}" if p_num is not None else ""
+        p_w = draw.textlength(p_str, font=font) if p_str else 0
+        p_x = w - margin_x - p_w
+
+        name = row["title"]
+        max_name_w = (p_x - left_x - 60) if p_str else (w - margin_x - left_x)
+        while draw.textlength(name, font=font) > max_name_w and len(name) > 2:
+            name = name[:-2] + "…"
+
+        if is_section:
+            draw.text((left_x, y), f"■ {name}", font=font, fill=(20, 20, 20))
+            if p_str:
+                draw.text((p_x, y), p_str, font=font, fill=(20, 20, 20))
+        else:
+            draw.text((left_x, y), name, font=font, fill=(40, 40, 40))
+            if p_str:
+                draw.text((p_x, y), p_str, font=font, fill=(40, 40, 40))
+                dot_start = left_x + draw.textlength(name, font=font) + 20
+                dot_end = p_x - 20
+                if dot_end > dot_start:
+                    dot_w = draw.textlength("・", font=font)
+                    cnt = int((dot_end - dot_start) / dot_w)
+                    draw.text((dot_start, y), "・" * max(0, cnt), font=font, fill=(175, 175, 175))
+
+        y += line_step
+
+    page.info["dpi"] = (200, 200)
+    return page
+
+# ==========================================
+# 5. タブ4：一括生成とダウンロード
+# ==========================================
+with tab4:
+    st.header("PDFの一括生成")
+    output_filename = st.text_input("保存するファイル名", value="おめぱん_完成版.pdf")
+
+    if st.button("🚀 おめぱんPDFを一括生成する", type="primary"):
+        has_core = any(len(f) > 0 for _, f in core_data)
+        has_p1 = (cover_part1 is not None) or any(len(f) > 0 for _, f in part1_data)
+        has_p2 = (cover_part2 is not None) or any(len(f) > 0 for _, f in part2_data)
+
+        # 使用するフォントの決定（アップロードがあれば優先、なければデフォルト）
+        font_bold_src = custom_font_bold.getvalue() if custom_font_bold else DEFAULT_FONT_BOLD
+        if custom_font_reg:
+            font_reg_src = custom_font_reg.getvalue()
+        elif custom_font_bold:
+            font_reg_src = custom_font_bold.getvalue()
+        else:
+            font_reg_src = DEFAULT_FONT_REG
+
+        if not (cover_main or has_core or has_p1 or has_p2):
+            st.warning("⚠️ 少なくとも1つのファイルをアップロードしてください。")
+        elif isinstance(font_bold_src, str) and not os.path.exists(font_bold_src):
+            st.error(f"⚠️ デフォルトのフォントファイル（{DEFAULT_FONT_BOLD}）が見つかりません。リポジトリに置くか、タブ1からフォントをアップロードしてください。")
+        else:
+            try:
+                with st.spinner("全ページを展開し、目次・見出し・ページ番号を自動生成しています..."):
+                    bg_img_common = Image.open(bg_common).convert("RGB") if bg_common else None
+                    bg_img_toc = Image.open(bg_toc).convert("RGB") if bg_toc else bg_img_common
+                    margin_ratio = margin_pct / 100.0
+
+                    # 1. 表紙（背景なし・ページ番号なし）
+                    cover_pages = []
+                    if cover_main:
+                        for img in file_to_images(cover_main):
+                            p = ImageOps.pad(img, A4_SIZE, color=(255, 255, 255), method=Image.Resampling.LANCZOS)
+                            p.info["dpi"] = (200, 200)
+                            cover_pages.append(p)
+
+                    # 2. 本文開始ページ番号の決定
+                    toc_count = 1 if enable_toc else 0
+                    if page_num_start_mode == "表紙・目次を含めた通し番号にする":
+                        current_p = len(cover_pages) + toc_count + 1
+                    else:
+                        current_p = 1
+
+                    body_pages = []
+                    toc_items = []
+
+                    # 3. 主幹ページ（見出しなし・背景貼り付け＋右下ページ数）
+                    for title, files in core_data:
+                        if not files:
+                            continue
+                        start_p = current_p
+                        for f in files:
+                            for img in file_to_images(f):
+                                p = paste_to_page(
+                                    img, bg_img_common, margin_ratio,
+                                    font_bold_src, font_reg_src,
+                                    header_text=None, page_num=current_p
+                                )
+                                body_pages.append(p)
+                                current_p += 1
+                        toc_items.append({"type": "item", "title": title, "page": start_p, "indent": False})
+
+                    # 4. 団体紹介セクションを処理する共通関数
+                    def build_group_section(sec_title, sec_cover, auto_div, groups, start_num):
+                        nonlocal current_p
+                        sec_start_p = current_p
+                        g_num = start_num
+
+                        if sec_cover:
+                            for img in file_to_images(sec_cover):
+                                p = ImageOps.pad(img, A4_SIZE, color=(255, 255, 255), method=Image.Resampling.LANCZOS)
+                                draw_page_number(p, current_p, font_reg_src)
+                                p.info["dpi"] = (200, 200)
+                                body_pages.append(p)
+                                current_p += 1
+                            toc_items.append({"type": "section", "title": sec_title, "page": sec_start_p})
+                        elif auto_div:
+                            p = create_section_divider(sec_title, bg_img_common, font_bold_src, font_reg_src, page_num=current_p)
+                            body_pages.append(p)
+                            toc_items.append({"type": "section", "title": sec_title, "page": sec_start_p})
+                            current_p += 1
+                        else:
+                            toc_items.append({"type": "section", "title": sec_title, "page": None})
+
+                        for g_name, files in groups:
+                            if not files:
+                                continue
+                            numbered_name = f"{to_fullwidth_num(g_num)}．{g_name}"
+                            g_start_p = current_p
+                            cnt = 0
+                            for f in files:
+                                for img in file_to_images(f):
+                                    h_text = numbered_name if (header_mode == "全ページに入れる" or cnt == 0) else None
+                                    p = paste_to_page(
+                                        img, bg_img_common, margin_ratio,
+                                        font_bold_src, font_reg_src,
+                                        header_text=h_text,
+                                        font_size=header_font_size,
+                                        page_num=current_p
+                                    )
+                                    body_pages.append(p)
+                                    current_p += 1
+                                    cnt += 1
+                            toc_items.append({"type": "item", "title": numbered_name, "page": g_start_p, "indent": True})
+                            g_num += 1
+
+                        return g_num
+
+                    # 第1部：主幹五団体
+                    next_num = 1
+                    if has_p1:
+                        next_num = build_group_section(part1_title, cover_part1, auto_div_p1, part1_data, 1)
+
+                    # 第2部：その他団体
+                    if has_p2:
+                        p2_start_num = 1 if numbering_mode == "第2部で「１．」から振り直す" else next_num
+                        build_group_section(part2_title, cover_part2, auto_div_p2, part2_data, p2_start_num)
+
+                    # 5. 目次ページの自動生成
+                    toc_pages = []
+                    if enable_toc and toc_items:
+                        toc_pages.append(generate_toc_page(toc_items, toc_title, bg_img_toc, font_bold_src, font_reg_src))
+
+                    # 6. 最終結合（表紙 → 目次 → 主幹ページ → 団体紹介）
+                    all_pages = cover_pages + toc_pages + body_pages
+                    if all_pages:
+                        out_path = "omepan_complete.pdf"
+                        all_pages[0].save(
+                            out_path,
+                            save_all=True,
+                            append_images=all_pages[1:],
+                            resolution=200.0
                         )
-        except Exception as e:
-            st.error(f"エラーが発生しました: {e}")
+                        st.success(f"✅ 全 {len(all_pages)} ページの「おめぱん」が完成しました！")
+
+                        with st.expander("📋 自動生成された目次の内容を確認", expanded=True):
+                            for row in toc_items:
+                                p_txt = f"p.{row['page']}" if row["page"] is not None else ""
+                                if row["type"] == "section":
+                                    st.markdown(f"**■ {row['title']}** {p_txt}")
+                                else:
+                                    prefix = " " if row.get("indent") else ""
+                                    st.write(f"{prefix}- {row['title']} ： {p_txt}")
+
+                        final_name = output_filename if output_filename.endswith(".pdf") else f"{output_filename}.pdf"
+                        with open(out_path, "rb") as f:
+                            st.download_button(
+                                label=f"📥 {final_name} をダウンロード",
+                                data=f,
+                                file_name=final_name,
+                                mime="application/pdf"
+                            )
+            except Exception as e:
+                st.error(f"エラーが発生しました: {e}")
