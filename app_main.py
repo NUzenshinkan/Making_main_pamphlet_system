@@ -146,6 +146,11 @@ with tab1:
 
     with st.expander("🎨 配色設定（目次・見出し・ページ番号）", expanded=False):
         st.caption("目次の背景パネルは、共通背景の上にビラと同じサイズで配置されます。")
+        toc_bg_opacity = st.slider(
+            "目次の背景パネルの不透明度（％）※0%で完全透明・100%で透けなし",
+            min_value=0, max_value=100, value=85, step=5,
+            disabled=not enable_toc
+        )
         col_c1, col_c2 = st.columns(2)
         with col_c1:
             toc_bg_color = st.color_picker("目次の背景パネルの色", value="#FFFFFF", disabled=not enable_toc)
@@ -395,20 +400,22 @@ def create_section_divider(title_text, bg_img, font_bold_src, font_reg_src, page
     page.info["dpi"] = (200, 200)
     return page
 
-def generate_toc_page(toc_items, title_text, bg_img, margin_ratio, font_bold_src, font_reg_src, bg_rgb, title_rgb, item_rgb, dot_rgb):
+def generate_toc_page(toc_items, title_text, bg_img, margin_ratio, font_bold_src, font_reg_src, bg_rgb, bg_opacity, title_rgb, item_rgb, dot_rgb):
     if bg_img is not None:
         page = bg_img.copy().resize(A4_SIZE, Image.Resampling.LANCZOS)
     else:
         page = Image.new("RGB", A4_SIZE, (255, 255, 255))
 
-    draw = ImageDraw.Draw(page)
     w, h = page.size
 
-    # 共通背景の上に、ビラと同じサイズ（余白）で単色の背景パネルを貼る
+    # 共通背景の上に、指定した不透明度で単色パネルを合成する
     pad_x = int(w * margin_ratio)
     pad_y = int(h * margin_ratio)
-    draw.rectangle([(pad_x, pad_y), (w - pad_x, h - pad_y)], fill=bg_rgb)
+    alpha = int(255 * (bg_opacity / 100.0))
+    draw_rgba = ImageDraw.Draw(page, "RGBA")
+    draw_rgba.rectangle([(pad_x, pad_y), (w - pad_x, h - pad_y)], fill=(*bg_rgb, alpha))
 
+    draw = ImageDraw.Draw(page)
     font_title = load_font(font_bold_src, 78)
     font_sec = load_font(font_bold_src, 46)
     font_item = load_font(font_reg_src, 40)
@@ -597,6 +604,7 @@ with tab4:
                                 toc_items, toc_title, bg_img_toc, margin_ratio,
                                 font_bold_src, font_reg_src,
                                 hex_to_rgb(toc_bg_color),
+                                toc_bg_opacity,
                                 hex_to_rgb(toc_title_color),
                                 hex_to_rgb(toc_item_color),
                                 hex_to_rgb(toc_dot_color)
