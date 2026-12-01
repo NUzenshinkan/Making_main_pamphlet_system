@@ -9,7 +9,7 @@ import os
 # ==========================================
 st.set_page_config(page_title="おめぱん 全自動生成システム", layout="centered")
 st.title("📖 おめぱん 全自動生成システム")
-st.write("表紙・自動目次・主幹ページ・団体紹介（第1部/第2部）を、背景合成＆右下ページ番号付きで1冊のPDFにまとめます。")
+st.write("表紙・自動目次・基本ページ・団体紹介（第1部/第2部）を、背景合成＆右下ページ番号付きで1冊のPDFにまとめます。")
 
 A4_SIZE = (1654, 2339)  # A4 200dpi
 DEFAULT_FONT_BOLD = "NotoSansJP-Medium.ttf"
@@ -152,9 +152,9 @@ with tab1:
         with col_f2:
             custom_font_reg = st.file_uploader("目次項目・ページ番号用フォント", type=["ttf", "otf"], key="font_reg")
 
-# --- タブ2：主幹ページ（上にページ名なし・背景貼り付け＋右下ページ数） ---
+# --- タブ2：基本ページ（上にページ名なし・背景貼り付け＋右下ページ数） ---
 with tab2:
-    st.header("主幹ページ（挨拶・細道・クラス結成会など）")
+    st.header("基本ページ（挨拶・細道・クラス結成会など）")
     st.write("目次の直後に入ります。タイトルの修正・削除・枠の追加が可能で、各枠に複数PDFを入れられます。")
 
     if "core_pages" not in st.session_state:
