@@ -10,6 +10,14 @@ import os
 st.set_page_config(page_title="おめぱん 全自動生成システム", layout="centered")
 st.title("📖 おめぱん（全体パンフ）　自動生成システム")
 st.write("表紙・自動目次・基本ページ・団体紹介（第1部/第2部）を、背景合成＆右下ページ番号付きで1冊のPDFにまとめます。")
+if os.path.exists("omepan_manual.pdf"):
+    with open("omepan_manual.pdf", "rb") as manual_file:
+        st.download_button(
+            label="📘 運用・保守マニュアル（PDF）をダウンロード",
+            data=manual_file,
+            file_name="おめぱん_運用保守マニュアル.pdf",
+            mime="application/pdf"
+        )
 
 A4_SIZE = (1654, 2339)  # A4 200dpi
 DEFAULT_FONT_BOLD = "NotoSansJP-Medium.ttf"
