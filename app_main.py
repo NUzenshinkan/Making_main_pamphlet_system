@@ -215,9 +215,23 @@ with tab2:
         st.session_state.core_pages.append(f"基本ページ {len(st.session_state.core_pages) + 1}")
         st.rerun()
 
-# --- タブ3：団体紹介（第1部：学生五団体 / 第2部：その他団体） ---
+# --- タブ3：団体紹介（第1部：主幹五団体 / 第2部：その他団体） ---
 with tab3:
-    st.header("【第1部】学生五団体")
+    st.header("📕 団体紹介 全体の表紙（大扉）")
+    groups_main_title = st.text_input("大扉のタイトル（目次・簡易扉用）", value="団体紹介")
+    cover_groups_main = st.file_uploader(
+        "📕 団体紹介の表紙（PDF / 画像・任意）※第1部の直前に挿入されます",
+        type=["pdf", "jpg", "jpeg", "png"],
+        key="cover_groups_main"
+    )
+    auto_div_groups_main = st.checkbox(
+        "表紙未指定の場合、「団体紹介」の簡易扉ページを自動生成する",
+        value=True,
+        disabled=(cover_groups_main is not None)
+    )
+
+    st.divider()
+    st.header("【第1部】主幹五団体")
     part1_title = st.text_input("第1部のセクション名（目次・扉ページ用）", value="学生五団体 紹介")
     cover_part1 = st.file_uploader(
         "📕 第1部の表紙（PDF / 画像・任意）※未指定でも下のチェックで簡易扉ページを自動生成できます",
@@ -478,6 +492,7 @@ with tab4:
         has_core = any(len(f) > 0 for _, f in core_data)
         has_p1 = (cover_part1 is not None) or any(len(f) > 0 for _, f in part1_data)
         has_p2 = (cover_part2 is not None) or any(len(f) > 0 for _, f in part2_data)
+        has_g_main = (cover_groups_main is not None)
 
         # 使用するフォントの決定（アップロードがあれば優先、なければデフォルト）
         font_bold_src = custom_font_bold.getvalue() if custom_font_bold else DEFAULT_FONT_BOLD
@@ -488,7 +503,7 @@ with tab4:
         else:
             font_reg_src = DEFAULT_FONT_REG
 
-        if not (cover_main or has_core or has_p1 or has_p2):
+        if not (cover_main or has_core or has_g_main or has_p1 or has_p2):
             st.warning("⚠️ 少なくとも1つのファイルをアップロードしてください。")
         elif isinstance(font_bold_src, str) and not os.path.exists(font_bold_src):
             st.error(f"⚠️ デフォルトのフォントファイル（{DEFAULT_FONT_BOLD}）が見つかりません。リポジトリに置くか、タブ1からフォントをアップロードしてください。")
@@ -586,7 +601,27 @@ with tab4:
 
                         return current_p, g_num
 
-                    # 第1部：学生五団体
+                    # 団体紹介 全体の表紙（大扉）の挿入
+                    if has_g_main or has_p1 or has_p2:
+                        g_main_start_p = current_p
+                        if cover_groups_main:
+                            for img in file_to_images(cover_groups_main):
+                                p = ImageOps.pad(img, A4_SIZE, color=(255, 255, 255), method=Image.Resampling.LANCZOS)
+                                draw_page_number(p, current_p, font_reg_src, color_rgb=page_num_rgb)
+                                p.info["dpi"] = (200, 200)
+                                body_pages.append(p)
+                                current_p += 1
+                            toc_items.append({"type": "section", "title": groups_main_title, "page": g_main_start_p})
+                        elif auto_div_groups_main:
+                            p = create_section_divider(
+                                groups_main_title, bg_img_common, font_bold_src, font_reg_src,
+                                page_num=current_p, page_num_rgb=page_num_rgb
+                            )
+                            body_pages.append(p)
+                            toc_items.append({"type": "section", "title": groups_main_title, "page": g_main_start_p})
+                            current_p += 1
+
+                    # 第1部：主幹五団体
                     next_num = 1
                     if has_p1:
                         current_p, next_num = build_group_section(part1_title, cover_part1, auto_div_p1, part1_data, 1, current_p)
