@@ -13,9 +13,9 @@ st.write("表紙・自動目次・基本ページ・団体紹介（第1部/第2�
 if os.path.exists("omepan_manual.pdf"):
     with open("omepan_manual.pdf", "rb") as manual_file:
         st.download_button(
-            label="📘 運用・保守マニュアル（PDF）をダウンロード",
+            label="📘 運用マニュアル（PDF）をダウンロード",
             data=manual_file,
-            file_name="おめぱん_運用保守マニュアル.pdf",
+            file_name="おめぱんシステム_運用マニュアル.pdf",
             mime="application/pdf"
         )
 
