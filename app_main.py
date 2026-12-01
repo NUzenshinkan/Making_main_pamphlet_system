@@ -558,9 +558,12 @@ with tab4:
 
                         if sec_cover:
                             for img in file_to_images(sec_cover):
-                                p = ImageOps.pad(img, A4_SIZE, color=(255, 255, 255), method=Image.Resampling.LANCZOS)
-                                draw_page_number(p, current_p, font_reg_src, color_rgb=page_num_rgb)
-                                p.info["dpi"] = (200, 200)
+                                p = paste_to_page(
+                                    img, bg_img_common, margin_ratio,
+                                    font_bold_src, font_reg_src,
+                                    header_text=None, page_num=current_p,
+                                    page_num_rgb=page_num_rgb
+                                )
                                 body_pages.append(p)
                                 current_p += 1
                             toc_items.append({"type": "section", "title": sec_title, "page": sec_start_p})
@@ -606,9 +609,12 @@ with tab4:
                         g_main_start_p = current_p
                         if cover_groups_main:
                             for img in file_to_images(cover_groups_main):
-                                p = ImageOps.pad(img, A4_SIZE, color=(255, 255, 255), method=Image.Resampling.LANCZOS)
-                                draw_page_number(p, current_p, font_reg_src, color_rgb=page_num_rgb)
-                                p.info["dpi"] = (200, 200)
+                                p = paste_to_page(
+                                    img, bg_img_common, margin_ratio,
+                                    font_bold_src, font_reg_src,
+                                    header_text=None, page_num=current_p,
+                                    page_num_rgb=page_num_rgb
+                                )
                                 body_pages.append(p)
                                 current_p += 1
                             toc_items.append({"type": "section", "title": groups_main_title, "page": g_main_start_p})
